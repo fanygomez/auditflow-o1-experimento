@@ -1,0 +1,66 @@
+# Workflow sintético: solo sirve para observar cómo publica GitHub las re-ejecuciones.
+name: sintetico
+on: [push]
+permissions: {}
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      values: ${{ steps.matriz.outputs.values }}
+    steps:
+      - id: matriz
+        run: |
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then
+            echo 'values=["a","b"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'values=["b","c"]' >> "$GITHUB_OUTPUT"
+          fi
+
+  # Dos jobs en paralelo con el mismo nombre.
+  parallel-one:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then exit 1; fi
+          sleep 100
+  parallel-two:
+    name: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo correcto
+
+  # Dos jobs encadenados con el mismo nombre.
+  seq-one:
+    name: verify
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo correcto
+  seq-two:
+    name: verify
+    needs: seq-one
+    runs-on: ubuntu-latest
+    steps:
+      - run: if [ "$GITHUB_RUN_ATTEMPT" = "1" ]; then exit 1; fi
+
+  # Matriz con nombre fijo: la cardinalidad no cambia, los valores sí en una re-ejecución completa.
+  matrix:
+    name: ${{ matrix.v && 'lint' }}
+    needs: setup
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ${{ fromJSON(needs.setup.outputs.values) }}
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          VALUE: ${{ matrix.v }}
+        run: if [ "$VALUE" = "a" ]; then exit 1; fi
+
+  # En el cuarto intento pide un runner que no existe: queda en cola.
+  after:
+    needs: parallel-one
+    runs-on: ${{ github.run_attempt == 4 && 'runner-inexistente' || 'ubuntu-latest' }}
+    steps:
+      - run: echo correcto
